@@ -397,14 +397,14 @@ namespace PepperDash.Essentials.Plugins
         if (!active || member != source) return;
         if (!levelKnown && e.LevelReported)
         {
-          levelDb = GenelecSmartIpMulticast.ClampDb(member.LevelDb);
+          levelDb = GenelecSmartIpMulticast.ClampDb(e.LevelDb);
           levelKnown = true;
           this.LogInformation("Learned level {Level} dB from {Source}", levelDb, member.Key);
           VolumeLevelFeedback.FireUpdate();
         }
         if (!muteKnown && e.MuteReported)
         {
-          muted = member.MuteFeedback.BoolValue;
+          muted = e.Muted;
           muteKnown = true;
           this.LogInformation("Learned mute {Mute} from {Source}", muted, member.Key);
           MuteFeedback.FireUpdate();

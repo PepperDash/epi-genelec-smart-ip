@@ -368,6 +368,7 @@ namespace PepperDash.Essentials.Plugins
     {
       var lvl = vol["level"];
       var levelApplied = false;
+      var reportedLevel = 0.0;
       if (lvl != null && lvl.Type != JTokenType.Null)
       {
         lock (levelLock)
@@ -375,7 +376,8 @@ namespace PepperDash.Essentials.Plugins
           // keep ours if a write was pending before the GET, or started (or finished) while it ran
           if (settledBefore && writeGeneration == levelWriteGeneration && LevelSettledLocked())
           {
-            levelDb = (double)lvl;
+            reportedLevel = (double)lvl;
+            levelDb = reportedLevel;
             levelApplied = true;
           }
         }
@@ -385,15 +387,17 @@ namespace PepperDash.Essentials.Plugins
 
       var mute = vol["mute"];
       var muteApplied = mute != null && mute.Type == JTokenType.Boolean;
+      var reportedMute = muteApplied && (bool)mute;
       if (muteApplied)
       {
-        muted = (bool)mute;
+        muted = reportedMute;
         FireMuteFeedbacks();
       }
 
+      // the reported values travel in the args: a command may change levelDb/muted before the handler runs
       var handler = VolumeReported;
       if (handler != null && (levelApplied || muteApplied))
-        handler(this, new GenelecSmartIpVolumeReportEventArgs(levelApplied, muteApplied));
+        handler(this, new GenelecSmartIpVolumeReportEventArgs(levelApplied, reportedLevel, muteApplied, reportedMute));
     }
 
     /// <summary>No ramp running and no level write queued or in flight. Call under levelLock</summary>

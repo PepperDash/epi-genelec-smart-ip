@@ -189,5 +189,16 @@ public class MulticastTests
     var args = PluginType("GenelecSmartIpVolumeReportEventArgs");
     args.GetProperty("LevelReported").Should().NotBeNull();
     args.GetProperty("MuteReported").Should().NotBeNull();
+    // the reported values travel with the event; the group must not re-read the device's (possibly newer) state
+    args.GetProperty("LevelDb")!.PropertyType.FullName.Should().Be("System.Double");
+    args.GetProperty("Muted")!.PropertyType.FullName.Should().Be("System.Boolean");
+  }
+
+  [Fact]
+  public void Group_Learns_From_The_Reported_Values_Not_The_Device_State()
+  {
+    var src = AssemblyFixture.FindSourceForClass("GenelecSmartIpMulticastGroup")!;
+    src.Should().Contain("ClampDb(e.LevelDb)").And.Contain("muted = e.Muted;");
+    src.Should().NotContain("ClampDb(member.LevelDb)");
   }
 }
