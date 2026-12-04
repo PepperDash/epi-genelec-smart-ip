@@ -70,18 +70,42 @@ namespace PepperDash.Essentials.Plugins
     [JsonProperty("requestTimeoutMs")]
     public int RequestTimeoutMs { get; set; } = 3000;
 
-    /// <summary>
-    /// Level (dB) that maps to 0 on the 0-65535 volume scale. Default -130
-    /// (the API documents -200..0 for unicast but -130..0 for multicast)
-    /// </summary>
-    [JsonProperty("volumeMinDb")]
-    public double VolumeMinDb { get; set; } = -130;
+    private double? volumeMinDb;
+    private double? volumeMaxDb;
 
     /// <summary>
-    /// Level (dB) that maps to 65535 on the volume scale. Default 0. Lower this to cap the maximum level
+    /// Level (dB) that maps to 0 on the 0-65535 volume scale. Default -130
+    /// (the API documents -200..0 for unicast but -130..0 for multicast). When neither this nor
+    /// volumeMaxDb is set and the speaker is a member of a genelecSmartIpMulticastGroup, the speaker uses
+    /// the group's range instead, so both report the same 0-65535 value for a level
+    /// </summary>
+    [JsonProperty("volumeMinDb")]
+    public double VolumeMinDb
+    {
+      get { return volumeMinDb ?? -130; }
+      set { volumeMinDb = value; }
+    }
+
+    /// <summary>
+    /// Level (dB) that maps to 65535 on the volume scale. Default 0. Lower this to cap the maximum level.
+    /// See volumeMinDb for multicast group members
     /// </summary>
     [JsonProperty("volumeMaxDb")]
-    public double VolumeMaxDb { get; set; } = 0;
+    public double VolumeMaxDb
+    {
+      get { return volumeMaxDb ?? 0; }
+      set { volumeMaxDb = value; }
+    }
+
+    /// <summary>
+    /// True when the config sets volumeMinDb or volumeMaxDb. A speaker without its own range takes its
+    /// multicast group's range
+    /// </summary>
+    [JsonIgnore]
+    public bool VolumeRangeConfigured
+    {
+      get { return volumeMinDb.HasValue || volumeMaxDb.HasValue; }
+    }
 
     /// <summary>
     /// dB change per VolumeUp/VolumeDown step. Default 1.0
