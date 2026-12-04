@@ -83,7 +83,7 @@ namespace PepperDash.Essentials.Plugins
 
           var ended = failures.Succeeded();
           if (ended != null)
-            parent.LogInformation("Requests are succeeding again (last failure: {Failure})", ended);
+            parent.LogInformation("Requests are succeeding again (ended: {Failures})", ended);
 
           if (string.IsNullOrWhiteSpace(text)) return new JObject();
 
