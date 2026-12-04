@@ -33,5 +33,6 @@
     <Compile Include="..\src\GenelecSmartIpPresets.cs" Link="GenelecSmartIpPresets.cs" />
     <!-- Newtonsoft-only config, linked so the "presets" binding can be tested with real JSON -->
     <Compile Include="..\src\GenelecSmartIpMulticastGroupConfig.cs" Link="GenelecSmartIpMulticastGroupConfig.cs" />
+    <Compile Include="..\src\GenelecSmartIpFailureLog.cs" Link="GenelecSmartIpFailureLog.cs" />
   </ItemGroup>
 </Project>
