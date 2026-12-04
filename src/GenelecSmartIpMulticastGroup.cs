@@ -118,6 +118,9 @@ namespace PepperDash.Essentials.Plugins
       if (muteTarget != null && muteTarget.Equals(volumeTarget))
         this.LogWarning("muteGroup uses the same address and port as volumeGroup, so its speakers also receive level messages");
 
+      // before subscribing: a member that takes the range fires its level feedback
+      foreach (var m in vol.Concat(mute)) OfferVolumeRange(m);
+
       lock (sync)
       {
         DetachLocked();
@@ -539,6 +542,27 @@ namespace PepperDash.Essentials.Plugins
               device == null ? "was not found" : "is not a genelecSmartIp device");
       }
       return result;
+    }
+
+    /// <summary>
+    /// Gives a member the group's volume range when its config sets none, so the speaker's 0-65535 level
+    /// matches the group's for the same dB; logs when a member keeps a different range
+    /// </summary>
+    private void OfferVolumeRange(GenelecSmartIpDevice member)
+    {
+      switch (member.OfferGroupVolumeRange(Key, minDb, maxDb))
+      {
+        case GroupRangeDecision.KeepsConfiguredRange:
+          this.LogInformation("Member {Member} keeps its configured volume range {MemberMin}..{MemberMax} dB; the group uses " +
+                              "{Min}..{Max} dB, so their 0-65535 levels differ for the same dB (remove volumeMinDb/volumeMaxDb " +
+                              "from the speaker to use the group's range)", member.Key, member.VolumeMinDb, member.VolumeMaxDb, minDb, maxDb);
+          break;
+        case GroupRangeDecision.KeepsOtherGroupRange:
+          this.LogWarning("Member {Member} already uses another multicast group's volume range {MemberMin}..{MemberMax} dB; " +
+                          "this group uses {Min}..{Max} dB. Give both groups the same range or set one on the speaker",
+              member.Key, member.VolumeMinDb, member.VolumeMaxDb, minDb, maxDb);
+          break;
+      }
     }
 
     private static string Describe(IEnumerable<IKeyed> devices)

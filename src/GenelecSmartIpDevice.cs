@@ -52,6 +52,10 @@ namespace PepperDash.Essentials.Plugins
     private int rampSteps;
     private int deviceInfoStale = 1;
 
+    // 0-65535 scaling range; replaced as a whole (one reference write) when a multicast group lends its range
+    private volatile VolumeRange range;
+    private string rangeGroupKey;                      // group whose range is in use, null when it is the config's
+
     private double levelDb;
     private bool muted;
     private string powerState = string.Empty;
@@ -72,7 +76,8 @@ namespace PepperDash.Essentials.Plugins
           db => rest.PutAsync("/audio/volume", new { level = db }),
           ex => this.LogError(ex, "Volume send failed: {Message}", ex.Message));
 
-      levelDb = config.VolumeMinDb;
+      range = new VolumeRange(config.VolumeMinDb, config.VolumeMaxDb);
+      levelDb = range.MinDb;
 
       bool rejected;
       fixedLevelDb = GenelecSmartIpVolumeScaling.NormalizeFixedLevel(config.FixedLevelDb, out rejected);
@@ -96,7 +101,10 @@ namespace PepperDash.Essentials.Plugins
       MuteFeedback = new BoolFeedback("Mute", () => muted);
       MuteIsOffFeedback = new BoolFeedback("MuteIsOff", () => !muted);
       VolumeLevelFeedback = new IntFeedback("VolumeLevel", () =>
-          GenelecSmartIpVolumeScaling.ToScaled(levelDb, config.VolumeMinDb, config.VolumeMaxDb));
+      {
+        var r = range;
+        return GenelecSmartIpVolumeScaling.ToScaled(levelDb, r.MinDb, r.MaxDb);
+      });
       CurrentInputIndexFeedback = new IntFeedback("CurrentInputIndex", () =>
           inputOrder.FindIndex(i => i.Key == inputs.CurrentItem) + 1);
       CurrentInputNameFeedback = new StringFeedback("CurrentInputName", () =>
@@ -184,6 +192,42 @@ namespace PepperDash.Essentials.Plugins
     /// is doing, so a toggle based on it could send BOOT (a reboot) to speakers that are already on
     /// </summary>
     public bool PowerStateKnown { get { return !string.IsNullOrEmpty(powerState); } }
+
+    /// <summary>
+    /// Level (dB) that maps to 0 on this speaker's 0-65535 volume scale: the config's volumeMinDb, or its
+    /// multicast group's when the config sets no range
+    /// </summary>
+    public double VolumeMinDb { get { return range.MinDb; } }
+
+    /// <summary>
+    /// Level (dB) that maps to 65535 on this speaker's 0-65535 volume scale (see <see cref="VolumeMinDb"/>)
+    /// </summary>
+    public double VolumeMaxDb { get { return range.MaxDb; } }
+
+    /// <summary>
+    /// Offers a multicast group's volume range to this speaker (a member of that group). The speaker takes it
+    /// unless its config sets volumeMinDb/volumeMaxDb or it already uses another group's range, so the group
+    /// and the speaker report the same 0-65535 value for a level. Returns what happened, for the group to log
+    /// </summary>
+    public GroupRangeDecision OfferGroupVolumeRange(string groupKey, double minDb, double maxDb)
+    {
+      GroupRangeDecision decision;
+      lock (levelLock)
+      {
+        var current = range;
+        decision = GenelecSmartIpVolumeScaling.DecideGroupRange(config.VolumeRangeConfigured, rangeGroupKey, groupKey,
+            current.MinDb, current.MaxDb, minDb, maxDb);
+        if (decision != GroupRangeDecision.Adopt) return decision;
+
+        rangeGroupKey = groupKey;
+        range = new VolumeRange(minDb, maxDb);
+      }
+
+      this.LogInformation("Using multicast group {Group}'s volume range {Min}..{Max} dB (no volumeMinDb/volumeMaxDb in config)",
+          groupKey, minDb, maxDb);
+      VolumeLevelFeedback.FireUpdate();
+      return decision;
+    }
 
     /// <summary>
     /// The speaker's multicast group address (volIp from GET /network/ipv4), or null until device info is read
@@ -469,7 +513,8 @@ namespace PepperDash.Essentials.Plugins
     public void SetVolume(ushort level)
     {
       if (IgnoreForFixedLevel("SetVolume")) return;
-      SetLevelDb(GenelecSmartIpVolumeScaling.ToDb(level, config.VolumeMinDb, config.VolumeMaxDb));
+      // convert with the same range snapshot that clamps it (under levelLock, which range adoption also takes)
+      SetLevel(r => GenelecSmartIpVolumeScaling.ToDb(level, r.MinDb, r.MaxDb));
     }
 
     /// <summary>
@@ -504,9 +549,20 @@ namespace PepperDash.Essentials.Plugins
 
     private void SetLevelDb(double db)
     {
-      db = GenelecSmartIpVolumeScaling.Clamp(db, config.VolumeMinDb, config.VolumeMaxDb);
+      SetLevel(r => db);
+    }
+
+    /// <summary>
+    /// Works out the target level from the current range, clamps it to that same range and queues the write, all
+    /// under levelLock, so a range adopted from a multicast group can't land between conversion, clamping and
+    /// queueing. Feedback fires after the lock is released
+    /// </summary>
+    private void SetLevel(Func<VolumeRange, double> target)
+    {
       lock (levelLock)
       {
+        var r = range;
+        var db = GenelecSmartIpVolumeScaling.Clamp(target(r), r.MinDb, r.MaxDb);
         // a poll whose GET overlaps this write sees a new generation (or a busy sender) and drops its level
         levelWriteGeneration++;
         levelDb = db;
@@ -591,7 +647,8 @@ namespace PepperDash.Essentials.Plugins
         return;
       }
       this.LogInformation("Recalling preset '{Key}'", key);
-      GenelecSmartIpPresets.Recall(presets, key, config.VolumeMinDb, config.VolumeMaxDb,
+      var r = range;
+      GenelecSmartIpPresets.Recall(presets, key, r.MinDb, r.MaxDb,
           db =>
           {
             if (IgnoreForFixedLevel("RecallPreset level")) return;
@@ -842,5 +899,21 @@ namespace PepperDash.Essentials.Plugins
     }
 
     #endregion
+
+    /// <summary>
+    /// The dB range the 0-65535 volume scale spans; immutable so it can be swapped in one write
+    /// </summary>
+    private sealed class VolumeRange
+    {
+      public VolumeRange(double minDb, double maxDb)
+      {
+        MinDb = minDb;
+        MaxDb = maxDb;
+      }
+
+      public double MinDb { get; private set; }
+
+      public double MaxDb { get; private set; }
+    }
   }
 }
