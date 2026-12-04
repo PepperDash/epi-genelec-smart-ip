@@ -30,6 +30,30 @@ public class FailureLogTests
   }
 
   [Fact]
+  public void Interleaved_Failures_Each_Warn_Once_Until_A_Success()
+  {
+    // polls and volume writes share one client: A -> B -> A must not warn for A twice
+    var log = new GenelecSmartIpFailureLog();
+
+    log.ShouldWarn("GET", Pwr, 401).Should().BeTrue();
+    log.ShouldWarn("PUT", Vol, 401).Should().BeTrue();
+    log.ShouldWarn("GET", Pwr, 401).Should().BeFalse();
+    log.ShouldWarn("PUT", Vol, 401).Should().BeFalse();
+  }
+
+  [Fact]
+  public void Success_Reports_Every_Failure_It_Ends_In_First_Seen_Order()
+  {
+    var log = new GenelecSmartIpFailureLog();
+    log.ShouldWarn("GET", Pwr, 401);
+    log.ShouldWarn("PUT", Vol, 401);
+    log.ShouldWarn("GET", Pwr, 401);
+
+    log.Succeeded().Should().Be("GET " + Pwr + " 401; PUT " + Vol + " 401");
+    log.ShouldWarn("PUT", Vol, 401).Should().BeTrue();
+  }
+
+  [Fact]
   public void Success_Reports_The_Failure_It_Ends_And_Rearms_The_Warning()
   {
     var log = new GenelecSmartIpFailureLog();
