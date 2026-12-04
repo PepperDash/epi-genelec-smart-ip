@@ -23,6 +23,7 @@ namespace PepperDash.Essentials.Plugins
     private readonly IKeyed parent;
     private readonly HttpClient client;
     private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
+    private readonly GenelecSmartIpFailureLog failures = new GenelecSmartIpFailureLog();
 
     /// <summary>
     /// Creates the client
@@ -73,11 +74,16 @@ namespace PepperDash.Essentials.Plugins
         {
           var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
+          var status = (int)response.StatusCode;
           if (!response.IsSuccessStatusCode)
           {
-            parent.LogWarning("{Method} {Uri} failed: {Status} {Body}", request.Method, request.RequestUri, (int)response.StatusCode, text);
+            LogFailure(request, status, text);
             return null;
           }
+
+          var ended = failures.Succeeded();
+          if (ended != null)
+            parent.LogInformation("Requests are succeeding again (ended: {Failures})", ended);
 
           if (string.IsNullOrWhiteSpace(text)) return new JObject();
 
@@ -94,6 +100,30 @@ namespace PepperDash.Essentials.Plugins
       {
         gate.Release();
       }
+    }
+
+    /// <summary>
+    /// Logs a failed request at Warning the first time, and identical repeats at Debug until a request
+    /// succeeds, so a speaker refusing every poll doesn't flood the log
+    /// </summary>
+    private void LogFailure(HttpRequestMessage request, int status, string body)
+    {
+      var method = request.Method.ToString();
+      var uri = request.RequestUri != null ? request.RequestUri.ToString() : string.Empty;
+
+      if (!failures.ShouldWarn(method, uri, status))
+      {
+        parent.LogDebug("{Method} {Uri} failed again: {Status} {Body}", method, uri, status, body);
+        return;
+      }
+
+      if (GenelecSmartIpFailureLog.IsAuthFailure(status))
+        parent.LogWarning("{Method} {Uri} failed: {Status} {Body} (speaker rejected the login: check username/password " +
+                          "or the secrets they reference; repeats are logged at debug until a request succeeds)",
+            method, uri, status, body);
+      else
+        parent.LogWarning("{Method} {Uri} failed: {Status} {Body} (repeats are logged at debug until a request succeeds)",
+            method, uri, status, body);
     }
 
     /// <inheritdoc />
