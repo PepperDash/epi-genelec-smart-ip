@@ -226,8 +226,8 @@ namespace PepperDash.Essentials.Plugins
 
     /// <summary>
     /// Standby when the first volume member is on, otherwise wake. With no volume members the state is the last
-    /// one the group sent; until it has sent one the toggle is ignored, since a wrong guess would reboot every
-    /// speaker ("BOOT")
+    /// one the group sent. Until that state is known (the first member has reported its power, or the group has
+    /// sent a power command) the toggle is ignored, since a wrong guess would reboot every speaker ("BOOT")
     /// </summary>
     public void PowerToggle()
     {
@@ -237,6 +237,12 @@ namespace PepperDash.Essentials.Plugins
         if (source == null && !powerKnown)
         {
           this.LogDebug("PowerToggle ignored: power state unknown with no volumeGroup members (PowerOn/PowerOff still work)");
+          return;
+        }
+        if (source != null && !source.PowerStateKnown)
+        {
+          this.LogDebug("PowerToggle ignored: {Source} hasn't reported its power state yet (PowerOn/PowerOff still work)",
+              source.Key);
           return;
         }
         if (PowerIsOnFeedback.BoolValue) PowerOff(); else PowerOn();

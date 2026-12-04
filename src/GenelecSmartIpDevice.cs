@@ -180,6 +180,12 @@ namespace PepperDash.Essentials.Plugins
     public bool HasFixedLevel { get { return fixedLevelDb.HasValue; } }
 
     /// <summary>
+    /// True once a power poll has returned a state. Until then PowerIsOnFeedback reads false whatever the speaker
+    /// is doing, so a toggle based on it could send BOOT (a reboot) to speakers that are already on
+    /// </summary>
+    public bool PowerStateKnown { get { return !string.IsNullOrEmpty(powerState); } }
+
+    /// <summary>
     /// The speaker's multicast group address (volIp from GET /network/ipv4), or null until device info is read
     /// </summary>
     public string MulticastAddress { get; private set; }

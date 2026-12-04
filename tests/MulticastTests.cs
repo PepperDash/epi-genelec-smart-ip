@@ -75,6 +75,15 @@ public class MulticastTests
   }
 
   [Fact]
+  public void PowerToggle_Waits_For_The_Source_To_Report_Power()
+  {
+    // before the first power poll PowerIsOn reads false, so a toggle would send BOOT (reboot) to speakers already on
+    PluginType("GenelecSmartIpDevice").GetProperty("PowerStateKnown")!.PropertyType.FullName.Should().Be("System.Boolean");
+    var src = AssemblyFixture.FindSourceForClass("GenelecSmartIpMulticastGroup")!;
+    src.Should().Contain("source != null && !source.PowerStateKnown");
+  }
+
+  [Fact]
   public void Group_Does_Not_Learn_A_Level_It_Cannot_Send()
   {
     // learning -150 as -130 would make repair raise every member 20 dB without a command
