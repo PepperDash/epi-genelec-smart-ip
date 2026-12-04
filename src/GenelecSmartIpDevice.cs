@@ -503,8 +503,8 @@ namespace PepperDash.Essentials.Plugins
     public void SetVolume(ushort level)
     {
       if (IgnoreForFixedLevel("SetVolume")) return;
-      var r = range;
-      SetLevelDb(GenelecSmartIpVolumeScaling.ToDb(level, r.MinDb, r.MaxDb));
+      // convert with the same range snapshot that clamps it (under levelLock, which range adoption also takes)
+      SetLevel(r => GenelecSmartIpVolumeScaling.ToDb(level, r.MinDb, r.MaxDb));
     }
 
     /// <summary>
@@ -539,10 +539,20 @@ namespace PepperDash.Essentials.Plugins
 
     private void SetLevelDb(double db)
     {
-      var r = range;
-      db = GenelecSmartIpVolumeScaling.Clamp(db, r.MinDb, r.MaxDb);
+      SetLevel(r => db);
+    }
+
+    /// <summary>
+    /// Works out the target level from the current range, clamps it to that same range and queues the write, all
+    /// under levelLock, so a range adopted from a multicast group can't land between conversion, clamping and
+    /// queueing. Feedback fires after the lock is released
+    /// </summary>
+    private void SetLevel(Func<VolumeRange, double> target)
+    {
       lock (levelLock)
       {
+        var r = range;
+        var db = GenelecSmartIpVolumeScaling.Clamp(target(r), r.MinDb, r.MaxDb);
         // a poll whose GET overlaps this write sees a new generation (or a busy sender) and drops its level
         levelWriteGeneration++;
         levelDb = db;
