@@ -166,7 +166,7 @@ Device type: `genelecSmartIp`
 | `username` / `password` | admin / admin | HTTP Basic |
 | `pollTimeMs` | 5000 | Keep polling infrequent per the API guide |
 | `requestTimeoutMs` | 3000 | |
-| `volumeMinDb` / `volumeMaxDb` | -130 / 0 | dB range mapped linearly to 0-65535 for `SetVolume` and feedback |
+| `volumeMinDb` / `volumeMaxDb` | -130 / 0 | dB range mapped linearly to 0-65535 for `SetVolume` and feedback. A speaker listed in a multicast group's `members` that sets neither uses the group's range, so both report the same 0-65535 value |
 | `volumeStepDb` | 1.0 | dB per VolumeUp/Down step |
 | `volumeRampIntervalMs` | 250 | repeat rate while held (auto-stops after 200 steps) |
 | `inputs` | analog, aoip1, aoip2, aoip1and2 | Items map to a set of `A` / `AoIP01` / `AoIP02` |
@@ -347,7 +347,7 @@ see [Ways to deploy](#ways-to-deploy) for what that gives up. A full example:
 |---|---|---|
 | `volumeGroup` | required | `address`, `port`, `members` (keys of `genelecSmartIp` devices on this group; optional, may be empty) |
 | `muteGroup` | not set | Same shape. Mute and power only |
-| `volumeMinDb` / `volumeMaxDb` | -60 / 0 | dB range mapped to the group's 0-65535 volume; clamped to the multicast range -130..0 |
+| `volumeMinDb` / `volumeMaxDb` | -60 / 0 | dB range mapped to the group's 0-65535 volume; clamped to the multicast range -130..0. Members whose config sets no range use it too |
 | `volumeStepDb` / `volumeRampIntervalMs` | 1.0 / 250 | Volume up/down ramp |
 | `localAddress` | OS chooses | Processor interface to send from. On a processor with a LAN and a control subnet, set the LAN address so the multicast leaves on the speakers' network |
 | `sendCount` | 2 | Times each message is sent (20 ms apart). Multicast has no acknowledgement; the messages are idempotent |

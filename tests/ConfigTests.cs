@@ -53,8 +53,19 @@ public class ConfigTests
     src.Should().Contain("Username { get; set; } = \"admin\"");
     src.Should().Contain("Password { get; set; } = \"admin\"");
     src.Should().Contain("PollTimeMs { get; set; } = 5000");
-    src.Should().Contain("VolumeMinDb { get; set; } = -130");
-    src.Should().Contain("VolumeMaxDb { get; set; } = 0");
+    // backed by nullables so a config without them is detectable (multicast group members adopt the group's range)
+    src.Should().Contain("return volumeMinDb ?? -130;");
+    src.Should().Contain("return volumeMaxDb ?? 0;");
+  }
+
+  [Fact]
+  public void VolumeRangeConfigured_Is_Not_Part_Of_The_Json()
+  {
+    var prop = ConfigType.GetProperty("VolumeRangeConfigured")!;
+    prop.Should().NotBeNull();
+    prop.PropertyType.FullName.Should().Be("System.Boolean");
+    prop.CanWrite.Should().BeFalse();
+    prop.GetCustomAttributesData().Select(a => a.AttributeType.Name).Should().Contain("JsonIgnoreAttribute");
   }
 
   [Fact]
