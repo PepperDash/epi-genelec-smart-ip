@@ -395,7 +395,14 @@ namespace PepperDash.Essentials.Plugins
       lock (sync)
       {
         if (!active || member != source) return;
-        if (!levelKnown && e.LevelReported)
+        if (!levelKnown && e.LevelReported && !GenelecSmartIpMulticast.IsRepresentable(e.LevelDb))
+        {
+          // e.g. -150 dB over unicast: clamping to -130 would make repair "restore" every member 20 dB louder.
+          // Stay unarmed until a representable report or a volume command sets the target
+          this.LogDebug("Not learning level {Level} dB from {Source}: outside the multicast range {Min}..{Max} dB",
+              e.LevelDb, member.Key, GenelecSmartIpMulticast.MinDb, GenelecSmartIpMulticast.MaxDb);
+        }
+        else if (!levelKnown && e.LevelReported)
         {
           levelDb = GenelecSmartIpMulticast.ClampDb(e.LevelDb);
           levelKnown = true;

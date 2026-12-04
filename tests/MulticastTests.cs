@@ -61,6 +61,28 @@ public class MulticastTests
   }
 
   [Theory]
+  [InlineData(0.0, true)]
+  [InlineData(-60.0, true)]
+  [InlineData(-130.0, true)]
+  [InlineData(-130.04, true)]   // within the 0.1 dB resolution
+  [InlineData(-130.1, false)]
+  [InlineData(-150.0, false)]   // valid over unicast (down to -200), not over multicast
+  [InlineData(0.1, false)]
+  [InlineData(double.NaN, false)]
+  public void IsRepresentable_Only_Within_The_Multicast_Range(double db, bool expected)
+  {
+    GenelecSmartIpMulticast.IsRepresentable(db).Should().Be(expected);
+  }
+
+  [Fact]
+  public void Group_Does_Not_Learn_A_Level_It_Cannot_Send()
+  {
+    // learning -150 as -130 would make repair raise every member 20 dB without a command
+    var src = AssemblyFixture.FindSourceForClass("GenelecSmartIpMulticastGroup")!;
+    src.Should().Contain("!GenelecSmartIpMulticast.IsRepresentable(e.LevelDb)");
+  }
+
+  [Theory]
   [InlineData(-20.0, -20.04, false)]
   [InlineData(-20.0, -20.1, true)]
   [InlineData(-60.0, -12.0, true)]
