@@ -29,6 +29,16 @@ namespace PepperDash.Essentials.Plugins
     /// <summary>Wakes the device (multicast has no ACTIVE; the device is booted)</summary>
     public const string StateBoot = "BOOT";
 
+    /// <summary>
+    /// True when a level can be sent as a multicast "level" message as it is (within -130..0 dB, give or take the
+    /// 0.1 dB resolution). A speaker can report lower over unicast (down to -200 dB); clamping such a report would
+    /// make the group's target differ from what the speaker actually has
+    /// </summary>
+    public static bool IsRepresentable(double db)
+    {
+      return !double.IsNaN(db) && db >= MinDb - LevelToleranceDb && db <= MaxDb + LevelToleranceDb;
+    }
+
     /// <summary>Clamps to the multicast level range and rounds to 0.1 dB</summary>
     public static double ClampDb(double db)
     {

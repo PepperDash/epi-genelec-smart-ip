@@ -229,8 +229,8 @@ namespace PepperDash.Essentials.Plugins
 
     /// <summary>
     /// Standby when the first volume member is on, otherwise wake. With no volume members the state is the last
-    /// one the group sent; until it has sent one the toggle is ignored, since a wrong guess would reboot every
-    /// speaker ("BOOT")
+    /// one the group sent. Until that state is known (the first member has reported its power, or the group has
+    /// sent a power command) the toggle is ignored, since a wrong guess would reboot every speaker ("BOOT")
     /// </summary>
     public void PowerToggle()
     {
@@ -240,6 +240,12 @@ namespace PepperDash.Essentials.Plugins
         if (source == null && !powerKnown)
         {
           this.LogDebug("PowerToggle ignored: power state unknown with no volumeGroup members (PowerOn/PowerOff still work)");
+          return;
+        }
+        if (source != null && !source.PowerStateKnown)
+        {
+          this.LogDebug("PowerToggle ignored: {Source} hasn't reported its power state yet (PowerOn/PowerOff still work)",
+              source.Key);
           return;
         }
         if (PowerIsOnFeedback.BoolValue) PowerOff(); else PowerOn();
@@ -398,16 +404,23 @@ namespace PepperDash.Essentials.Plugins
       lock (sync)
       {
         if (!active || member != source) return;
-        if (!levelKnown && e.LevelReported)
+        if (!levelKnown && e.LevelReported && !GenelecSmartIpMulticast.IsRepresentable(e.LevelDb))
         {
-          levelDb = GenelecSmartIpMulticast.ClampDb(member.LevelDb);
+          // e.g. -150 dB over unicast: clamping to -130 would make repair "restore" every member 20 dB louder.
+          // Stay unarmed until a representable report or a volume command sets the target
+          this.LogDebug("Not learning level {Level} dB from {Source}: outside the multicast range {Min}..{Max} dB",
+              e.LevelDb, member.Key, GenelecSmartIpMulticast.MinDb, GenelecSmartIpMulticast.MaxDb);
+        }
+        else if (!levelKnown && e.LevelReported)
+        {
+          levelDb = GenelecSmartIpMulticast.ClampDb(e.LevelDb);
           levelKnown = true;
           this.LogInformation("Learned level {Level} dB from {Source}", levelDb, member.Key);
           VolumeLevelFeedback.FireUpdate();
         }
         if (!muteKnown && e.MuteReported)
         {
-          muted = member.MuteFeedback.BoolValue;
+          muted = e.Muted;
           muteKnown = true;
           this.LogInformation("Learned mute {Mute} from {Source}", muted, member.Key);
           MuteFeedback.FireUpdate();

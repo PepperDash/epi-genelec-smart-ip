@@ -188,6 +188,12 @@ namespace PepperDash.Essentials.Plugins
     public bool HasFixedLevel { get { return fixedLevelDb.HasValue; } }
 
     /// <summary>
+    /// True once a power poll has returned a state. Until then PowerIsOnFeedback reads false whatever the speaker
+    /// is doing, so a toggle based on it could send BOOT (a reboot) to speakers that are already on
+    /// </summary>
+    public bool PowerStateKnown { get { return !string.IsNullOrEmpty(powerState); } }
+
+    /// <summary>
     /// Level (dB) that maps to 0 on this speaker's 0-65535 volume scale: the config's volumeMinDb, or its
     /// multicast group's when the config sets no range
     /// </summary>
@@ -412,6 +418,7 @@ namespace PepperDash.Essentials.Plugins
     {
       var lvl = vol["level"];
       var levelApplied = false;
+      var reportedLevel = 0.0;
       if (lvl != null && lvl.Type != JTokenType.Null)
       {
         lock (levelLock)
@@ -419,7 +426,8 @@ namespace PepperDash.Essentials.Plugins
           // keep ours if a write was pending before the GET, or started (or finished) while it ran
           if (settledBefore && writeGeneration == levelWriteGeneration && LevelSettledLocked())
           {
-            levelDb = (double)lvl;
+            reportedLevel = (double)lvl;
+            levelDb = reportedLevel;
             levelApplied = true;
           }
         }
@@ -429,15 +437,17 @@ namespace PepperDash.Essentials.Plugins
 
       var mute = vol["mute"];
       var muteApplied = mute != null && mute.Type == JTokenType.Boolean;
+      var reportedMute = muteApplied && (bool)mute;
       if (muteApplied)
       {
-        muted = (bool)mute;
+        muted = reportedMute;
         FireMuteFeedbacks();
       }
 
+      // the reported values travel in the args: a command may change levelDb/muted before the handler runs
       var handler = VolumeReported;
       if (handler != null && (levelApplied || muteApplied))
-        handler(this, new GenelecSmartIpVolumeReportEventArgs(levelApplied, muteApplied));
+        handler(this, new GenelecSmartIpVolumeReportEventArgs(levelApplied, reportedLevel, muteApplied, reportedMute));
     }
 
     /// <summary>No ramp running and no level write queued or in flight. Call under levelLock</summary>
@@ -503,8 +513,8 @@ namespace PepperDash.Essentials.Plugins
     public void SetVolume(ushort level)
     {
       if (IgnoreForFixedLevel("SetVolume")) return;
-      var r = range;
-      SetLevelDb(GenelecSmartIpVolumeScaling.ToDb(level, r.MinDb, r.MaxDb));
+      // convert with the same range snapshot that clamps it (under levelLock, which range adoption also takes)
+      SetLevel(r => GenelecSmartIpVolumeScaling.ToDb(level, r.MinDb, r.MaxDb));
     }
 
     /// <summary>
@@ -539,10 +549,20 @@ namespace PepperDash.Essentials.Plugins
 
     private void SetLevelDb(double db)
     {
-      var r = range;
-      db = GenelecSmartIpVolumeScaling.Clamp(db, r.MinDb, r.MaxDb);
+      SetLevel(r => db);
+    }
+
+    /// <summary>
+    /// Works out the target level from the current range, clamps it to that same range and queues the write, all
+    /// under levelLock, so a range adopted from a multicast group can't land between conversion, clamping and
+    /// queueing. Feedback fires after the lock is released
+    /// </summary>
+    private void SetLevel(Func<VolumeRange, double> target)
+    {
       lock (levelLock)
       {
+        var r = range;
+        var db = GenelecSmartIpVolumeScaling.Clamp(target(r), r.MinDb, r.MaxDb);
         // a poll whose GET overlaps this write sees a new generation (or a busy sender) and drops its level
         levelWriteGeneration++;
         levelDb = db;

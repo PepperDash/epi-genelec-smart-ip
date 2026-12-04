@@ -61,6 +61,37 @@ public class MulticastTests
   }
 
   [Theory]
+  [InlineData(0.0, true)]
+  [InlineData(-60.0, true)]
+  [InlineData(-130.0, true)]
+  [InlineData(-130.04, true)]   // within the 0.1 dB resolution
+  [InlineData(-130.1, false)]
+  [InlineData(-150.0, false)]   // valid over unicast (down to -200), not over multicast
+  [InlineData(0.1, false)]
+  [InlineData(double.NaN, false)]
+  public void IsRepresentable_Only_Within_The_Multicast_Range(double db, bool expected)
+  {
+    GenelecSmartIpMulticast.IsRepresentable(db).Should().Be(expected);
+  }
+
+  [Fact]
+  public void PowerToggle_Waits_For_The_Source_To_Report_Power()
+  {
+    // before the first power poll PowerIsOn reads false, so a toggle would send BOOT (reboot) to speakers already on
+    PluginType("GenelecSmartIpDevice").GetProperty("PowerStateKnown")!.PropertyType.FullName.Should().Be("System.Boolean");
+    var src = AssemblyFixture.FindSourceForClass("GenelecSmartIpMulticastGroup")!;
+    src.Should().Contain("source != null && !source.PowerStateKnown");
+  }
+
+  [Fact]
+  public void Group_Does_Not_Learn_A_Level_It_Cannot_Send()
+  {
+    // learning -150 as -130 would make repair raise every member 20 dB without a command
+    var src = AssemblyFixture.FindSourceForClass("GenelecSmartIpMulticastGroup")!;
+    src.Should().Contain("!GenelecSmartIpMulticast.IsRepresentable(e.LevelDb)");
+  }
+
+  [Theory]
   [InlineData(-20.0, -20.04, false)]
   [InlineData(-20.0, -20.1, true)]
   [InlineData(-60.0, -12.0, true)]
@@ -189,5 +220,16 @@ public class MulticastTests
     var args = PluginType("GenelecSmartIpVolumeReportEventArgs");
     args.GetProperty("LevelReported").Should().NotBeNull();
     args.GetProperty("MuteReported").Should().NotBeNull();
+    // the reported values travel with the event; the group must not re-read the device's (possibly newer) state
+    args.GetProperty("LevelDb")!.PropertyType.FullName.Should().Be("System.Double");
+    args.GetProperty("Muted")!.PropertyType.FullName.Should().Be("System.Boolean");
+  }
+
+  [Fact]
+  public void Group_Learns_From_The_Reported_Values_Not_The_Device_State()
+  {
+    var src = AssemblyFixture.FindSourceForClass("GenelecSmartIpMulticastGroup")!;
+    src.Should().Contain("ClampDb(e.LevelDb)").And.Contain("muted = e.Muted;");
+    src.Should().NotContain("ClampDb(member.LevelDb)");
   }
 }
